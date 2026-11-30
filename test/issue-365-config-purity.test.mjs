@@ -7,6 +7,7 @@ import { Config, PresetSchema } from '../lib/moa-schema.js'
 import { buildTuiSection } from '../lib/tui-settings.js'
 import { executeTestGateForCandidates } from '../lib/moa-test-gate.js'
 import { writeCandidateWorkspace } from '../lib/file-workspace.js'
+import { configDefaults } from './helpers/config.mjs'
 
 /**
  * Global (top-level) keys legitimately owned by Config: master switch, active
@@ -21,6 +22,7 @@ const GLOBAL_KEYS = new Set([
   'prices',
   'presets',
   'pr_review_bot_enabled',
+  'pr_review_gitea_url',
   'pr_review_gitea_token',
   'pr_review_webhook_secret',
   'pr_review_strict_blocking',
@@ -47,7 +49,7 @@ test('Issue #365: no Config key duplicates a PresetSchema-only flag', () => {
 })
 
 test('Issue #365: Config still validates and defaults the global surface', () => {
-  const parsed = Config({})
+  const parsed = configDefaults({})
   assert.equal(parsed.enabled, true)
   assert.equal(parsed.default_preset, 'default')
   assert.equal(parsed.enable_ecosystem_context, true)
@@ -86,7 +88,7 @@ test('Issue #365: TUI write flows into the pipeline - test gate runs for the res
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'moa-issue-365-'))
   try {
     // Live config as the TUI would see it (validated through Config)
-    const cfg = Config({})
+    const cfg = configDefaults({})
     const activeName = cfg.default_preset || 'default'
     const section = buildTuiSection({ live: () => cfg })
     const gateField = section.fields.find((f) => f.path[f.path.length - 1] === 'test_gate_enabled')
@@ -130,7 +132,7 @@ test('Issue #365: POST /dsh-moa/presets applies preset-scoped keys to the target
       effect: (fn) => fn(),
       logger: { warn: () => {}, info: () => {}, error: () => {} },
     }
-    const cfg = Config({})
+    const cfg = configDefaults({})
     registerPresetRoutes(ctx, {
       live: () => cfg,
       callLlm: async () => 'ok',
