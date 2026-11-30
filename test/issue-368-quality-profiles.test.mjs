@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Config } from '../lib/moa-schema.js'
+import { configDefaults } from './helpers/config.mjs'
 
 function shippedPresets() {
-  const parsed = Config({})
+  const parsed = configDefaults({})
   return new Map((parsed.presets || []).map((p) => [p.name, p]))
 }
 

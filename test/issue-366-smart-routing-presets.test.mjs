@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Config } from '../lib/moa-schema.js'
 import { classifyPromptIntent, resolvePresetForPrompt } from '../lib/moa-router.js'
+import { configDefaults } from './helpers/config.mjs'
 
 function defaultPresetNames() {
   // Validate the shipped defaults through the schema itself (portable across
   // real schemastery and the test stub)
-  const parsed = Config({})
+  const parsed = configDefaults({})
   return (Array.isArray(parsed.presets) ? parsed.presets : []).map((p) => p.name)
 }
 
@@ -59,7 +60,7 @@ test('Issue #366: heuristic router classifies every intent class to an existing 
 })
 
 test('Issue #366: resolvePresetForPrompt auto-routes each class with isAutoRouted true', async () => {
-  const cfg = Config({})
+  const cfg = configDefaults({})
   const presets = cfg.presets
   for (const [expected] of SAMPLE_PROMPTS) {
     const routed = await resolvePresetForPrompt({
@@ -75,7 +76,7 @@ test('Issue #366: resolvePresetForPrompt auto-routes each class with isAutoRoute
 })
 
 test('Issue #366: resolvePresetForPrompt falls back to default for unmatched prompts', async () => {
-  const cfg = Config({})
+  const cfg = configDefaults({})
   const routed = await resolvePresetForPrompt({
     prompt: 'zzz qqq xyzzy',
     presets: cfg.presets,

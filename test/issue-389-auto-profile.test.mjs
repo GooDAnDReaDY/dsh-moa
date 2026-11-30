@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { estimateTaskComplexity, resolveAutoProfile } from '../lib/moa-router.js'
 import { Config } from '../lib/moa-schema.js'
+import { configDefaults } from './helpers/config.mjs'
 
-const presets = () => Config({}).presets
+const presets = () => configDefaults({}).presets
 
 test('#389: estimateTaskComplexity is deterministic and bounded', () => {
   const p1 = estimateTaskComplexity('build a small calculator app')
@@ -63,7 +64,7 @@ test('#389: auto ships as a preset and targets exist alongside it', () => {
 
 test('#389: escalation respects explicit presets (router contract unchanged)', async () => {
   const { resolvePresetForPrompt } = await import('../lib/moa-router.js')
-  const cfg = Config({})
+  const cfg = configDefaults({})
   // Explicit non-auto request is untouched by the auto layer (router returns the preset)
   const routed = await resolvePresetForPrompt({
     prompt: 'quick brief summary',

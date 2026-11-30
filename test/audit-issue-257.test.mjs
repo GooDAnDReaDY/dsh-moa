@@ -159,9 +159,13 @@ test('Issue #257: cookieNameForAuthority and isLoopbackCookieName identify loopb
   assert.ok(remoteName.startsWith('dsh-auth-'))
   assert.notEqual(loopbackName1, remoteName)
 
-  assert.equal(isLoopbackCookieName(loopbackName1), true)
-  assert.equal(isLoopbackCookieName(loopbackName2), true)
-  assert.equal(isLoopbackCookieName(remoteName), false)
+  // #395: the authority is taken from the request, never from a built-in port list
+  assert.equal(isLoopbackCookieName(loopbackName1, '127.0.0.1:3080'), true)
+  assert.equal(isLoopbackCookieName(loopbackName2, 'localhost:3000'), true)
+  assert.equal(isLoopbackCookieName(loopbackName2, '127.0.0.1:3080'), false)
+  assert.equal(isLoopbackCookieName(remoteName, '127.0.0.1:3080'), false)
+  assert.equal(isLoopbackCookieName(loopbackName1, ''), false)
+  assert.equal(isLoopbackCookieName(loopbackName1, '127.0.0.1', [3080]), true)
   assert.equal(isLoopbackCookieName('invalid-cookie'), false)
   assert.equal(isLoopbackCookieName(null), false)
 })
