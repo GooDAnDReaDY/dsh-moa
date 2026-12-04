@@ -88,6 +88,7 @@
       'picker.none': 'No matching models found.',
       'picker.custom': 'Use custom: ',
       'actions.save': 'Save Configuration',
+      'actions.star_cta': '⭐ Star on GitHub',
       'actions.saving': 'Saving…',
       'actions.saved': 'Configuration saved successfully!',
       'actions.saved_memory_only': 'Saved to session memory only (not persisted to disk)',

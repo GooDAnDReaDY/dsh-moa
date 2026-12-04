@@ -277,6 +277,7 @@
       'aggregator.mixer_desc': '支持从各候选方案提取离散语法/代码块并手动重组拼接，由仲裁模型消除衔接生硬。',
       'aggregator.timeline_title': '⏳ 历史共识决策时间轴与分支复刻',
       'aggregator.timeline_desc': '按阶段记录辩论与合成的快照，支持时间回溯对比与分支复刻。',
+      'actions.star_cta': '⭐ GitHub 加星',
     }
 
 

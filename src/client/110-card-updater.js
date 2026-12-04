@@ -92,7 +92,7 @@
         /* ── FOOTER ACTIONS & SAVE ── */
         React.createElement(
           'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 } },
+          { style: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 4, flexWrap: 'wrap' } },
           React.createElement(
             'button',
             {
@@ -119,7 +119,18 @@
                 className: saveStatus.startsWith('Error') ? 'moa-alert-err' : 'moa-alert-ok',
               },
               saveStatus
-            )
+            ),
+          React.createElement(
+            'a',
+            {
+              href: 'https://github.com/GooDAnDReaDY/dsh-moa',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              className: 'moa-btn',
+              style: { marginLeft: 'auto', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 },
+            },
+            t('actions.star_cta')
+          )
         )
       )
     }
