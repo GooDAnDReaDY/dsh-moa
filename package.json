@@ -1,6 +1,6 @@
 {
   "name": "@goodandready/dsh-moa",
-  "version": "0.2.92",
+  "version": "0.2.96",
   "description": "Mixture of Agents (MoA) plugin for DeepSeek Harness with /moa slash command",
   "type": "module",
   "main": "lib/index.js",
@@ -24,7 +24,8 @@
     "test:unit": "node --import ./test/_setup.mjs --test test/*.test.mjs",
     "lint": "eslint .",
     "build:client": "node scripts/build-client.mjs",
-    "pack:check": "node scripts/pack-check.mjs"
+    "pack:check": "node scripts/pack-check.mjs",
+    "test:local": "npm run test:unit && npm run pack:check && node scripts/build-client.mjs --check && npm run lint"
   },
   "keywords": [
     "dsh",

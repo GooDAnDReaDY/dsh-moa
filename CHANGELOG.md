@@ -1,4 +1,35 @@
+## 0.2.96 (2026-12-04)
+
+- UI: добавлена нативная ссылка `⭐ Star on GitHub` в футер действий настроек (`actions.star_cta`, `en`/`zh`). (Refs: #401)
+
+## [0.2.94]
+
+## 0.2.95
+
+- CI: матрица Linux/Windows/macOS и Node 22/24 в `.gitea/workflows/test.yml`, с явным разделением «юниты» и «сборка + pack-check + lint» (#371).
+- DX: новый `npm run test:local` запускает юнит-тесты до нативных проверок, чтобы отсутствие `@esbuild/win32-x64` не скрывало результат прогона.
+- Docs: `docs/testing/platform-matrix.md` фиксирует, какие проверки платформенно-зависимы и почему.
+
+### Fixed
+- `presets` живёт в volatile-боксе схемы: ответы `/dsh-moa/presets` и проверки маршрутов полагались на инъекцию `plainConfig`. Теперь маршрут разворачивает бокс сам (#365, #393).
+- `postReviewToGitea` больше не подставляет наш хост, владельца, репозиторий и PR#1: все значения обязательны, адрес берётся из нового ключа `pr_review_gitea_url`, при отсутствии ревью пропускается с предупреждением (#394).
+- `isLoopbackCookieName` больше не содержит списка портов 3000/3080/3082: authority берётся из `Host` запроса, дополнительные порты можно передать явно (#395).
+- `hasClientCredentials` теперь участвует в прод-пути: forwarded-запрос без клиентских креденшелов получает 401 (#396).
+- `resetMemoryCatalog` вызывается при изменении `prices` через `/dsh-moa/presets` (#396).
+
+### Tests
+- 17 ранее скрытых падений (#365/#366/#368/#389) устранены: тесты работают с той же развёрткой схемы, что и прод; добавлены тесты на #394 и на участие `hasClientCredentials` в гейте.
+
 # Changelog
+
+## 0.2.93 (2026-11-27)
+
+### Fixed: pricing catalog self-healing (#391)
+- Found on production during the 0.2.92 smoke: a transient timeout in the startup pricing fetch left `/dsh-moa/health` degraded (`pricingStale: true`) until the NEXT restart, even though OpenRouter was reachable.
+- `triggerPricingRefresh()`: throttled stale-aware refresh entry point. Failures schedule a retry with growing backoff (5 min -> hourly cap, unref'd); success resets the backoff and clears pending retries.
+- `GET /dsh-moa/status` triggers the throttled refresh when the catalog is stale, so any status poll after a transient outage self-heals without a restart.
+- Tests: retry schedule + recovery, staleness clearing, status-route trigger wiring.
+
 
 ## 0.2.92 (2026-11-27)
 
