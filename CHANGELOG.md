@@ -1,3 +1,9 @@
+## 0.2.97 (2026-12-14)
+
+- Chore (#403): `.gitignore` больше не допускает коммит runtime-состояния других плагинов — шаблоны `dsh-key-rotation-state*` и `*-state-journal.jsonl`. Причина появления файлов в чужом каталоге зафиксирована в `dsh-key-rotation#656` (fallback `process.cwd()` в `resolveStatePath`).
+- Test: `routes-hardening` #74 пропускает кейс с mode 0o000 под root (CI-контейнеры читают такой файл), вместо падения на 0 !== 1.
+- Fix (compat): `engines.dsh` и DSH peer-диапазоны получили явный arm `>=0.3.0-alpha.1 <0.4.0-0`; прежний открытый range `>=0.1.7-rc.2` отклонял `0.3.0-rc.1` установочным гейтом semver без includePrerelease. Добавлен `test/engines-gate.test.mjs`.
+
 ## 0.2.96 (2026-12-04)
 
 - UI: добавлена нативная ссылка `⭐ Star on GitHub` в футер действий настроек (`actions.star_cta`, `en`/`zh`). (Refs: #401)

@@ -287,7 +287,9 @@ test('Issue #66: POST /dsh-moa/run rate limiter rejects rapid subsequent calls w
 // not honor: ACLs, not POSIX mode bits, gate read access there (#371).
 const unreadableFilesSkip = process.platform === 'win32'
   ? 'mode 0o000 does not deny reads on Windows; requires POSIX permissions (#371)'
-  : false
+  : (typeof process.getuid === 'function' && process.getuid() === 0
+      ? 'root bypasses POSIX mode bits; the permission case needs a non-root runner'
+      : false)
 
 test('Issue #74: collectProjectContext records error details when file read fails', { skip: unreadableFilesSkip }, async () => {
   const { collectProjectContext } = await import('../lib/file-workspace.js')

@@ -8,3 +8,7 @@ findings.md
 progress.md
 .moa/
 .commandcode/
+
+# runtime state from other plugins / local runs (#403)
+dsh-key-rotation-state*
+*-state-journal.jsonl
