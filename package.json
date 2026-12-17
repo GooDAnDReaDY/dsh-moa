@@ -1,6 +1,6 @@
 {
   "name": "@goodandready/dsh-moa",
-  "version": "0.2.97",
+  "version": "0.2.98",
   "description": "Mixture of Agents (MoA) plugin for DeepSeek Harness with /moa slash command",
   "type": "module",
   "main": "lib/index.js",
@@ -80,7 +80,8 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.14.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "semver": "^7.8.6"
   },
   "overrides": {
     "zod": "^4.6.7"

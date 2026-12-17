@@ -37,7 +37,7 @@
 
 ## Requirements
 
-- DeepSeek Harness (DSH) **`>=0.1.7-rc.2`** (tested against the 0.2.0-rc line)
+- DeepSeek Harness (DSH) **`>=0.1.7-rc.2 <0.4.0-0 || >=0.3.0-alpha.1 <0.4.0-0`**
 - Node.js **20+**
 - A DSH `web` profile — the settings card, `/moa` composer trigger and MoA WebUI surfaces run in the browser half
 
@@ -48,7 +48,7 @@ Single-model AI generation often suffers from blind spots, single-perspective bi
 **`@goodandready/dsh-moa`** brings the **Mixture of Agents (MoA)** architecture natively to DeepSeek Harness via the `/moa` slash command:
 
 1. **Adaptive Clarification Questionnaire**: For broad or underspecified prompts, advisor models formulate clarifying options and the judge synthesizes a structured 2–4 question questionnaire before generating code.
-2. **Parallel Proposers Fan-Out & Workspace Isolation**: Multiple independent models evaluate the prompt concurrently. Each candidate's proposed files are written to isolated disk sandboxes (`.moa/candidate-N/`), avoiding cross-pollution.
+2. **Parallel Proposers Fan-Out & Workspace Isolation**: Multiple independent models evaluate the prompt concurrently. Each candidate's proposed files are written to isolated per-run disk sandboxes (`.moa/<runId>/candidate-N/`), avoiding cross-pollution and cross-run collisions.
 3. **Frontier Judge Evaluation & File Promotion**: A flagship reasoning model critically benchmarks all proposals, selects the winning candidate via machine markers (`WINNER_CANDIDATE_INDEX: N`), and promotes the winner's files directly into the project root directory.
 4. **Token-Saving Chat Summarization**: Replaces massive code dumps in chat bubbles with compact file listings and clean architectural summaries.
 5. **One-Shot Session Model Restoration**: Executes cleanly as a one-shot turn modifier, automatically reverting back to the user's primary session model immediately after completion.
@@ -60,7 +60,7 @@ Single-model AI generation often suffers from blind spots, single-perspective bi
 11. **Interactive Workbench (File Scoring 1–10, User Pick & Mix, Top-Model Glue & Judge Re-Check)**: Judge scores each candidate file (1–10) with pros and cons. Users can mix and match files across proposals in the WebUI. The turn's top-performing reference model harmonizes cross-file imports and contracts, followed by a final judge re-audit before promotion. Companion integration with [`dsh-time-machine`](https://github.com/goodandready/dsh-time-machine) for safe pre-promotion rollback checkpoints.
 12. **Adversarial White-Hat Security Fuzzing Gate (#302)**: Red Team security audit scanning candidate code for SQLi, XSS, Command Injection, Path Traversal, ReDoS, and Prototype Pollution with blocking `SECURITY_VETO`.
 13. **Chain-of-Verification (CoVe) Fact-Checking Gate for Code (#314)**: Independent pre-judge verification formulating factual API questions, validating modules and functions against standard library and project manifests to eliminate hallucinated methods.
-14. **Runtime CPU & Memory Profiler Gate (#315)**: Sandboxed micro-benchmarking of candidate execution duration, ops/sec throughput, and heap usage with hard timeout protection to select algorithmically optimal code.
+14. **Static Entrypoint Analyzer Gate (#315)**: Validates candidate entrypoint declarations statically. Runtime execution of untrusted candidate code is intentionally disabled (no `node:vm`/eval), and the gate reports a skipped static-only result instead of fabricated ops/sec or heap metrics (#405).
 15. **Mutation Testing Gate for Candidate Tests (#316)**: Injects AST-level fault mutations to compute Mutation Score (killed vs survived mutants), weeding out tautological assertions and fake test suites.
 16. **Hybrid Private Edge MoA & Cloud Judge Sanitizer (#306)**: Preserves confidentiality with local edge proposers on MiniPC while scrubbing absolute paths, internal IPs, and API secrets before external Cloud Judge arbitration.
 17. **Heterogeneous Speculative Decoding (#317)**: High-throughput local edge draft coupled with single-pass cloud model verification, slashing response latency by 2-3x.
@@ -83,9 +83,9 @@ graph TD
         P1["Proposer Model 1<br/>(Creative Approach)"]
         P2["Proposer Model 2<br/>(Alternative Design)"]
         P3["Proposer Model 3<br/>(Performant Strategy)"]
-        WS1[".moa/candidate-1/<br/>(Isolated Files)"]
-        WS2[".moa/candidate-2/<br/>(Isolated Files)"]
-        WS3[".moa/candidate-3/<br/>(Isolated Files)"]
+        WS1[".moa/<runId>/candidate-1/<br/>(Isolated Files)"]
+        WS2[".moa/<runId>/candidate-2/<br/>(Isolated Files)"]
+        WS3[".moa/<runId>/candidate-3/<br/>(Isolated Files)"]
     end
 
     subgraph Judge ["Synthesis & Promotion Layer"]
@@ -147,7 +147,7 @@ When prompts are open-ended or lack architectural specifications (e.g. *"build a
 
 ### 4. Disk-Level Candidate Isolation & Promotion
 Unlike standard chat-only MoA, `dsh-moa` isolates file generation onto the filesystem:
-* Each proposer generates files into `.moa/candidate-1/`, `.moa/candidate-2/`, etc.
+* Each run gets its own `.moa/<runId>/` root; proposers generate files into candidate subdirectories (`candidate-1/`, `candidate-2/`, etc.) so cleanup never removes other runs.
 * The Judge compares implementations and selects the optimal solution with `WINNER_CANDIDATE_INDEX: N`.
 * The winner's files are promoted to the workspace root, and temporary candidate directories are pruned automatically.
 
@@ -165,7 +165,7 @@ Inspect line-by-line differences between candidate proposals and the curator's s
 Before promoting any winning candidate files over the workspace root, `dsh-moa` invokes the local `dsh-time-machine` service to create a shadow Git checkpoint (`moa-pre-promotion: candidate-N`). If `dsh-time-machine` is absent or unreachable, file promotion is blocked (fail-closed) to protect uncheckpointed workspace files against unintended overwrites (override with `force: true` only when automated checkpoints are explicitly unneeded).
 
 ### 9. Automated Test Execution Gate
-When `test_gate_enabled: true` and `test_command` (e.g. `npm test` or `pytest`) are configured, candidate code is executed in an ephemeral sandbox overlay under Node.js native permission model (`--permission`) and an ephemeral runtime fence (`lib/moa-sandbox.js`). Without OS-level container isolation (bubblewrap), child process execution is strictly prohibited (`--allow-child-process` is omitted) to prevent candidate scripts from stripping `NODE_OPTIONS` and escaping sandbox restrictions (#260). Package manager commands (`npm test`, `pnpm test`) are resolved directly to underlying `package.json` test scripts, while any evasion patterns (`env -u NODE_OPTIONS`, `unset NODE_OPTIONS`, computed shell evasion) are detected and fail-closed prior to execution. The judge receives concrete test outcomes, durations, and output logs to ground decisions in objective verification.
+When `test_gate_enabled: true` and `test_command` (e.g. `npm test` or `pytest`) are configured, candidate code is executed under the Node.js native permission model (`--permission`) and runtime fence (`lib/moa-sandbox.js`). Child process creation is always denied (`--allow-child-process` is never passed, #260). For `npm test` / `pnpm test` / `yarn test`, the command is resolved from the trusted workspace `package.json`; a candidate-created manifest cannot override the trusted test script. If the trusted workspace has no package manifest, a candidate manifest may run only when its script is a plain `node ...` invocation with safe literal arguments, spawned directly with `shell: false`. Generated candidate commands and paths are validated against traversal outside the execution/candidate directories, and hard timeouts terminate the child and settle with exit code 124. The judge receives concrete outcomes, durations, and output logs; custom `test_command` values remain trusted operator configuration.
 
 ### 10. Multi-Judge Panel & Consensus Voting
 When `multi_judge_enabled: true`, candidate solutions are independently evaluated by a panel of judge models. Winner selection supports `majority`, `highest_score`, or `unanimous` consensus strategies.
@@ -189,7 +189,7 @@ Supports individual candidate temperatures (`slot.temperature`) and `temperature
 Seamlessly retains synthesized baseline code from prior turns while pruning intermediate noise to keep token overhead low.
 
 ### 17. Automated Benchmark & Post-Mortem PR Reports
-`report_generation_enabled` generates comprehensive Markdown & JSON reports detailing candidate metrics, agreement scores, test gate results, and cost breakdowns via `GET /dsh-moa/runs/:id/report`.
+`report_generation_enabled` generates comprehensive Markdown & JSON reports detailing candidate metrics, agreement scores, test gate results, and cost breakdowns via `GET /dsh-moa/runs/:id/report`. The `POST /dsh-moa/benchmark` endpoint runs a baseline proposal, all configured proposer slots, and a real judge synthesis call (never an automatic pass), validates the judge output, and records actual candidate + judge token costs. It fails closed when no configured reference model is present, clamps `maxCases` to 1–20, and returns 403 when the active preset sets `benchmark_suite_enabled: false`.
 
 ### 18. Graceful Degradation & Local Fallback Resilience
 When `local_fallback_enabled: true`, candidates that fail due to network outages, timeouts, or rate limits (429/500) automatically recover using configured local models (Ollama / MiniPC). Each fallback model operates with an independent execution budget and an isolated controller linked to the parent turn signal, preventing cloud timeouts from starving fallback models. Additionally, terminal errors and aborted streams are strictly classified, ensuring reliable error propagation and failover.
@@ -213,7 +213,7 @@ Allows single-model configurations (such as a local Ollama/vLLM instance or a si
 Scans project manifests (`package.json`, `Cargo.toml`, `pyproject.toml`, `requirements.txt`, `go.mod`) to detect languages, frameworks, and libraries. Automatically specializes candidate proposers into domain-specific roles (e.g. React Optimization, TypeScript Safety, Accessibility, FastAPI Async) to maximize hypothesis diversity. Emits `moa/stack-detected` Cordis events. Configured via `stack_aware_personas_enabled: true`.
 
 ### 24. Self-Learning Developer Preferences Metaprompt
-Maintains a persistent profile of developer coding principles and architectural preferences in `~/.dsh/moa/preferences.json`. Injects active principles into the Judge prompt to bias consensus toward team standards (strict typing, functional immutability, error boundaries). Manageable via `GET/POST/DELETE /dsh-moa/preferences` REST endpoints and preset toggle `developer_preferences_enabled: true`.
+Maintains a persistent profile of developer coding principles and architectural preferences in `$DSH_HOME/moa/preferences.json` (default `~/.dsh/moa/preferences.json`; `DSH_HOME` / `DSH_STORAGE_DIR` are respected). Injects active principles into the Judge prompt to bias consensus toward team standards (strict typing, functional immutability, error boundaries). Manageable via `GET/POST/DELETE /dsh-moa/preferences` REST endpoints and preset toggle `developer_preferences_enabled: true`.
 
 ### 6. Live Canvas 1-Click Preview (optional)
 If `@goodandready/dsh-live-canvas` is installed in the same profile, `dsh-moa` pushes the promoted HTML file to the Live Canvas REST contract (`POST /dsh-live-canvas/api/preview`, served by the same harness webServer) and appends a one-click preview link (`/dsh-live-canvas/sandbox/<id>`) to the answer. Without the plugin the step is skipped silently — no errors in the log, no dead links.
@@ -273,7 +273,7 @@ Assign archetypal engineering mentalities to individual candidate slots to ensur
 
 - **Consilium (Round 2)**: Enable `peer_critique_enabled: true` in preset settings. Each candidate receives peer proposals and submits an improved, hardened iteration before judge evaluation.
 - **Syntax Pre-Check Gate**: In-memory JS/MJS and JSON syntax verification runs automatically on all candidate files. If a proposal contains syntax errors, it is flagged with `[⚠️ Syntax Warning]` and the judge receives a strict mandate: *if this candidate has superior design, auto-correct the syntax in the synthesized deliverable and award them the win*.
-- **User Candidate Override**: Enable `allow_candidate_override: true` to preserve candidate sandboxes in `.moa/candidate-N/`. At any time, promote any candidate using `/moa promote <runId> <candidateIndex>` or the UI button.
+- **User Candidate Override**: Enable `allow_candidate_override: true` to preserve candidate sandboxes in `.moa/<runId>/candidate-N/`. At any time, promote any candidate using `/moa promote <runId> <candidateIndex>` or the UI button. Failed promotion attempts preserve the candidate workspace for retry, and promotion refuses destination symlinks (including dangling ones) that resolve outside the workspace.
 
 ---
 
@@ -344,6 +344,15 @@ dsh-moa:
 | `presets[].max_tokens` | `number` | `4096` | Max output tokens per model call |
 | `presets[].judge_criteria` | `string` | `""` | Optional extra evaluation criteria passed to the judge |
 | `prices` | `map` | `{}` | Custom USD-per-1M-token rates (`"provider/model"`, `"provider/*"`, `"*"`) applied to cost estimation |
+| `pr_review_bot_enabled` | `boolean` | `false` | Top-level switch for the Gitea PR review bot; also controllable from the settings card |
+| `pr_review_gitea_url` | `string` | `""` | Gitea base URL used by the PR review bot (top-level; never returned by `GET /dsh-moa/presets`) |
+| `pr_review_gitea_token` | `string` | `""` | Gitea API token for posting reviews (top-level secret; backend-only) |
+| `pr_review_webhook_secret` | `string` | `""` | HMAC secret validating `POST /dsh-moa/webhook/pr` (top-level secret; backend-only) |
+| `pr_review_strict_blocking` | `boolean` | `false` | Block PR merge/recommendation on review failures (top-level) |
+| `pr_review_allowed_repos` | `string` | `""` | Comma/newline-separated `owner/repo` allowlist for PR webhooks/reviews; empty means fail-closed (top-level) |
+| `presets[].enable_ecosystem_context` / `.sync_with_memory_brain` | `boolean` | `true` | Per-preset ecosystem/context integrations (not top-level config) |
+| `presets[].benchmark_suite_enabled` | `boolean` | `true` | Allow `POST /dsh-moa/benchmark` for this preset; `benchmark_max_cases` defaults to 5 and `benchmark_eval_timeout_sec` to 30 |
+| `presets[].multi_column_stream_enabled` / `.ast_heatmap_enabled` | `boolean` | `true` | Feature gates for the stream and AST heatmap endpoints (403 when disabled) |
 
 > **Privacy note:** in refinement mode, readable project files (up to ~16k characters; dotfiles such as `.env*` are excluded) are included in the prompts sent to the configured candidate and judge providers. Avoid running `/moa` in projects whose non-dotfile files contain secrets.
 
@@ -352,26 +361,28 @@ dsh-moa:
 ## 📊 REST API & Endpoints
 
 > [!IMPORTANT]
-> **Authentication & Access Control**: All HTTP endpoints enforce fail-closed authentication via the DeepSeek Harness Connection Service (`ctx.connection.requestRejection`). Unauthenticated remote callers over LAN/WAN receive HTTP 401 (`Authentication required`) or 403 (`Forbidden`), strictly preventing disclosure of prompts, workspace structures, and candidate files. Mutation endpoints additionally require loopback origin and CSRF validation (`sec-fetch-site`).
+> **Authentication & Access Control**: Browser/local HTTP API endpoints enforce fail-closed authentication via the DeepSeek Harness Connection Service (`ctx.connection.requestRejection`) plus loopback Host checks. Forwarded/proxied requests (`X-Forwarded-For` with a non-loopback address) are rejected unless the connection service explicitly verifies them; a matching cookie name or cookie presence is never treated as authentication (#405). Mutation endpoints additionally require loopback origin and CSRF validation (`sec-fetch-site`). The Gitea webhook `POST /dsh-moa/webhook/pr` is intentionally excluded from browser-session auth: it requires a valid HMAC signature and an explicit non-empty `pr_review_allowed_repos` allowlist entry; otherwise it fails closed.
 
 | Endpoint | Method | Description |
 |:---|:---|:---|
 | `/dsh-moa/status` | `GET` | Health/enablement & pricing freshness snapshot used by the settings card status chip |
 | `/dsh-moa/health` | `GET` | Dedicated health endpoint reporting `healthy`/`degraded` state and stale pricing details |
-| `/dsh-moa/presets` | `GET` | Returns the configured MoA presets and default preset |
-| `/dsh-moa/presets` | `POST` | Replaces presets/default preset/enabled after schema validation (400 on invalid payload) |
+| `/dsh-moa/presets` | `GET` | Returns configured presets, default preset, and non-secret `prReview` flags (configured booleans only; tokens/secrets never returned) |
+| `/dsh-moa/presets` | `POST` | Replaces presets/default preset/enabled and applies top-level `pr_review_*` keys after schema validation (400 on invalid payload) |
 | `/dsh-moa/models` | `GET` | Lists models available for candidate/judge slots |
 | `/dsh-moa/history?limit=20&offset=0` | `GET` | Returns recent MoA runs with candidates, winner, cost, and tokens |
 | `/dsh-moa/leaderboard` | `GET` | Computes model win-rate leaderboard and average execution costs |
 | `/dsh-moa/runs/<id>` | `GET` | Returns a single recorded run by id |
 | `/dsh-moa/run` | `POST` | Runs the full MoA pipeline over HTTP (400 when `enabled: false`) |
 | `/dsh-moa/diff` | `GET` | Computes line-by-line diff between candidate runs or curator synthesis |
-| `/dsh-moa/promote` | `POST` | Manually promotes candidate workspace files to project root |
+| `/dsh-moa/promote` | `POST` | Manually promotes candidate workspace files to project root (`candidate` index or `candidate: 'workbench-glue'`) |
+| `/dsh-moa/benchmark` | `POST` | Runs baseline + proposer + real judge benchmark (403 when preset disables it; respects preset timeout and clamps cases) |
+| `/dsh-moa/webhook/pr` | `POST` | Gitea PR review webhook: HMAC-authenticated, requires non-empty `pr_review_allowed_repos` and valid repository/PR number |
 | `/dsh-moa/cache` | `GET` | Returns semantic cache stats, hit/miss counters, and saved token metrics |
 | `/dsh-moa/cache` | `POST` | Purges cached candidate generations with optional olderThanMs filter |
 | `/api/dsh-moa/update` | `POST` | One-click plugin updater from npm with safe-write verification |
-| `/dsh-moa/stream/:id` | `GET` | SSE stream for multi-column candidate generation (#295) |
-| `/dsh-moa/ast-heatmap` | `POST` | AST multi-candidate consensus scoring & contested block resolution (#297) |
+| `/dsh-moa/stream/:id` | `GET` | SSE stream for multi-column candidate generation (#295); 403 when preset sets `multi_column_stream_enabled: false` |
+| `/dsh-moa/ast-heatmap` | `POST` | AST multi-candidate consensus scoring & contested block resolution (#297); 403 when preset sets `ast_heatmap_enabled: false` |
 | `/dsh-moa/arena/leaderboard` | `GET` | Human jury Battle Arena ELO leaderboard (#294) |
 | `/dsh-moa/arena/vote` | `POST` | Records human blind vote and updates pairwise ELO ratings (#294) |
 | `/dsh-moa/mixer/stitch` | `POST` | Assembles and generates judge directive for operator-selected blocks (#296) |
@@ -394,7 +405,8 @@ npm test
 ## 🛠️ Internal Tooling & Development
 
 For local verification and package integrity validation:
-- `npm test`: runs the full test suite (294 tests)
+- `npm test`: runs the client bundle parity check, package hygiene check, ESLint, and the Node test suite (658+ tests)
+- `npm run lint`: runs ESLint over server, client, test, and script sources
 - `./deploy.sh`: local infrastructure validation script (verifies package size, identity parity in package.json/cordis.patch.yml/client.js, and tests). Excluded from the published npm package.
 
 ## 📄 License

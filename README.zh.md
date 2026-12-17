@@ -37,7 +37,7 @@
 
 ## 环境要求
 
-- DeepSeek Harness (DSH) **`>=0.1.7-rc.2`**（已在 0.2.0-rc 线上验证）
+- DeepSeek Harness (DSH) **`>=0.1.7-rc.2 <0.4.0-0 || >=0.3.0-alpha.1 <0.4.0-0`**
 - Node.js **20+**
 - DSH `web` 配置档 —— 设置卡片、输入框 `/moa` 触发器与 MoA WebUI 均运行在浏览器半区
 
@@ -48,7 +48,7 @@
 **`@goodandready/dsh-moa`** 通过 `/moa` 斜杠命令将 **Mixture of Agents (MoA)** 混合智能体架构原生引入 DeepSeek Harness：
 
 1. **自适应澄清问卷 (Questionnaire Gate)**：针对宽泛或不明确的提示词，顾问模型（Proposers）自动提炼关键分歧点，裁判模型（Judge）在生成代码前合成结构化的 2–4 题交互式问卷。
-2. **多模型并行生成与工作区沙箱隔离**：多个独立模型并行分析任务。每个候选方案的文件生成均写入独立的磁盘沙箱 (`.moa/candidate-N/`)，彻底避免跨模型文件污染。
+2. **多模型并行生成与工作区沙箱隔离**：多个独立模型并行分析任务。每个候选方案的文件生成均写入按运行隔离的磁盘沙箱 (`.moa/<runId>/candidate-N/`)，彻底避免跨模型污染与跨运行冲突。
 3. **旗舰裁判模型评估与文件自动提升 (Promotion)**：深度推理模型对所有候选方案进行交叉评审，通过机器标记 (`WINNER_CANDIDATE_INDEX: N`) 评选胜出方案，并将胜出者的完整文件自动同步到项目根目录。
 4. **极简对话摘要与 Token 节省**：对话界面不输出冗长的原始代码块，而是生成整洁的文件清单与架构设计摘要。
 5. **单轮会话即时恢复**：作为一次性会话修改器运行，任务完成后自动恢复用户原本的会话主力模型。
@@ -60,7 +60,7 @@
 11. **交互式工作台 (1-10分文件打分、自由混搭、最优模型粘合与裁判复审)**：裁判对每个候选模型生成的每个文件进行 1–10 分打分并列出优缺点。用户可在 WebUI 中自由勾选组合所需文件；当轮最高分模型被调用以粘合协同跨文件导入与类型接口，随后由裁判进行最终复审。支持配套插件 [`dsh-time-machine`](https://github.com/goodandready/dsh-time-machine) 在文件提升前创建影子 Git 回滚快照。
 12. **对抗性白帽安全模糊测试关卡 (#302)**：红队安全审计器在裁判前检查 SQLi、XSS、命令注入、路径穿越、ReDoS 和原型污染漏洞，发现严重漏洞时触发 `SECURITY_VETO` 否决。
 13. **代码事实与 API 验证链关卡 (CoVe) (#314)**：独立的裁判前事实核验，生成针对性 API 问题并对照标准库及项目配置清单，杜绝调用虚构不存在的幻觉方法。
-14. **运行期 CPU 与内存性能分析关卡 (#315)**：在隔离沙箱中微基准测试候选方案执行延迟、吞吐量（ops/sec）与堆内存占用，带有硬超时保护，指引裁判挑选算法最优代码。
+14. **静态入口点分析关卡 (#315)**：静态校验候选代码的入口点声明。出于安全考虑，运行期执行不可信候选代码已被禁用（不使用 `node:vm`/eval），关卡返回 skipped 的静态-only 结果，不再伪造 ops/sec 或堆内存指标 (#405)。
 15. **候选测试套件变异测试关卡 (#316)**：注入 AST 级别故障变异以计算变异得分（消灭 vs 存活变异体），剔除恒真废测试与虚假测试套件。
 16. **混合隐私边缘 MoA 与云端裁判脱敏 (#306)**：本地 MiniPC 边缘模型在内网读取代码生成方案，在提交给外部云端裁判前自动脱敏绝对路径、内网 IP 与 API 密钥。
 17. **异构投机解码加速 (#317)**：本地小模型快速生成投机代码草稿块，云端旗舰模型单次批处理验证与完善，首包延迟降低 2-3 倍。
@@ -83,9 +83,9 @@ graph TD
         P1["提案模型 1<br/>(创新方案)"]
         P2["提案模型 2<br/>(替代架构)"]
         P3["提案模型 3<br/>(高性能策略)"]
-        WS1[".moa/candidate-1/<br/>(隔离文件)"]
-        WS2[".moa/candidate-2/<br/>(隔离文件)"]
-        WS3[".moa/candidate-3/<br/>(隔离文件)"]
+        WS1[".moa/<runId>/candidate-1/<br/>(隔离文件)"]
+        WS2[".moa/<runId>/candidate-2/<br/>(隔离文件)"]
+        WS3[".moa/<runId>/candidate-3/<br/>(隔离文件)"]
     end
 
     subgraph Judge ["综合评估与提升层 (Judge)"]
@@ -147,10 +147,10 @@ graph TD
 
 ### 4. 磁盘级沙箱隔离与胜出者提升
 与仅停留在聊天文本层面的 MoA 不同，`dsh-moa` 针对真实工程项目：
-* 各提案模型在 `.moa/candidate-1/`、`.moa/candidate-2/` 等独立目录生成工程代码。
+* 每次运行使用独立的 `.moa/<runId>/` 根目录，各提案模型在 `candidate-1/`、`candidate-2/` 等子目录生成工程代码，清理时不会删除其他运行的数据。
 * 裁判模型对比各版本实现，通过 `WINNER_CANDIDATE_INDEX: N` 指定最优方案。
 * 胜出方案自动提升至项目根目录，临时沙箱随后自动清理。
-* 支持随时通过命令 `/moa promote [runId] <candidateIndex>` 或 UI 界面一键手动提升指定候选者的方案。
+* 支持随时通过命令 `/moa promote [runId] <candidateIndex>` 或 UI 界面一键手动提升指定候选者的方案。提升失败时保留候选工作区以便重试，并拒绝指向工作区外部的目标符号链接（包括悬空链接）。
 
 ### 5. 原生设置卡片与预设管理
 在 `设置 → 插件 → Mixture of Agents` 中可视化配置模型：
@@ -166,7 +166,31 @@ graph TD
 在将胜出候选者的文件提升并覆盖至项目根目录前，`dsh-moa` 自动调用本地 `dsh-time-machine` 建立影子 Git 检查点 (`moa-pre-promotion: candidate-N`)。如 `dsh-time-machine` 未安装或无法访问，文件提升将被阻断以防止未备份的项目文件被意外覆盖（仅在明确不需要检查点时可通过 `force: true` 覆盖）。
 
 ### 9. 自动化测试执行网关 (Automated Test Execution Gate)
-当启用 `test_gate_enabled: true` 并配置 `test_command`（如 `npm test` 或 `pytest`）时，候选代码将在临时沙箱覆盖层中执行。沙箱基于 Node.js 原生权限模型（`--permission`）与运行时防护栏（`lib/moa-sandbox.js`）。在无操作系统级容器隔离（bubblewrap）时，严格禁用子进程创建（省略 `--allow-child-process`），杜绝候选代码通过剥离 `NODE_OPTIONS` 逃逸沙箱 (#260)。包管理器命令（`npm test`）直接映射到底层脚本，并在执行前严密拦截任何规避意图（`env -u NODE_OPTIONS`、`unset NODE_OPTIONS` 等）。裁判在最终决策前将获取客观的测试结果、耗时与输出日志。
+当启用 `test_gate_enabled: true` 并配置 `test_command`（如 `npm test` 或 `pytest`）时，候选代码将在 Node.js 原生权限模型（`--permission`）与运行时防护栏（`lib/moa-sandbox.js`）下执行。始终禁止创建子进程（不传 `--allow-child-process`，#260）。`npm test` / `pnpm test` / `yarn test` 从可信工作区 `package.json` 解析，候选创建的 manifest 无法覆盖可信测试脚本；仅当可信工作区没有 manifest 时，才允许候选 manifest 运行纯 `node ...` 且参数为安全字面量的脚本，并以 `shell: false` 直接启动。生成的候选命令与路径会校验是否越出执行/候选目录，硬超时会终止子进程并以 124 退出。裁判获取客观结果、耗时与输出日志；自定义 `test_command` 属于受信任的运维配置。
+
+### 10. 多裁判小组与共识投票 (Multi-Judge Panel)
+当启用 `multi_judge_enabled: true` 时，多个裁判模型独立评估候选方案，并按 `majority`、`highest_score` 或 `unanimous` 策略选出胜出者。
+
+### 11. 复合混合综合 (Composite AST/Block Merge)
+启用 `composite_merge_enabled: true` 后，裁判会跨候选方案组合最佳模块：核心算法、健壮错误处理、完整类型与测试。
+
+### 12. 智能动态预设路由与 LLM 分类器
+未显式指定预设时，路由器通过关键词启发式或零样本路由模型 (`smart_routing_model`) 判断意图并选择最佳预设。
+
+### 13. 实时费用计数器与流式遥测
+每个候选完成后，实时向对话流推送累计 Token、USD 成本与心跳状态。
+
+### 14. 成本预算护栏（Trim 与 Abort 模式）
+`budget_guard_enabled` 与 `max_budget_usd` 防止意外支出；前置和运行期检查覆盖候选、多人裁判与下游综合（包含 `judge_criteria`）。`trim` 自动裁剪候选池，`abort` 在消耗 Token 前终止执行并保留候选与裁判的 Token 指标。
+
+### 15. 温度梯度探索与逐候选温度
+支持每个候选槽位单独设置 `slot.temperature`，以及 `temperature_gradient_enabled` 在候选间分布 0.2 → 0.9 的温度以提升架构多样性。
+
+### 16. 多轮对话记忆与上下文裁剪
+自动保留上一轮已综合的基线代码并裁剪中间噪声，控制多轮 Token 开销。
+
+### 17. 自动基准测试与事后 PR 报告
+`report_generation_enabled` 通过 `GET /dsh-moa/runs/:id/report` 生成 Markdown/JSON 报告。`POST /dsh-moa/benchmark` 会运行基线提案、所有配置的顾问槽位和真实裁判综合调用（不会自动判定通过），校验裁判输出并记录实际候选+裁判成本；没有配置的参考模型时 fail-closed，将 `maxCases` 限制在 1–20，且当活动预设设置 `benchmark_suite_enabled: false` 时返回 403。
 
 ### 18. 平滑降级与本地容灾恢复 (Local Fallback Resilience)
 当 `local_fallback_enabled: true` 时，因网络中断、超时或速率限制（429/500）而失败的候选模型会自动使用配置的本地模型（Ollama / MiniPC）恢复。每个后备模型都拥有独立的超时执行配额与关联主 turn signal 的隔离取消控制器，防止云端超时耗尽本地恢复时间。同时严格检测终止错误与流中断，确保安全容灾且杜绝已取消 turn 的延迟文件提升。
@@ -190,10 +214,27 @@ graph TD
 自动扫描工作区清单 (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`) 识别编程语言、框架与核心依赖，动态为各候选槽位分派互补的领域专家角色（如 React 渲染优化、TypeScript 严格类型安全、可访问性审查、FastAPI 异步架构），触发 `moa/stack-detected` 事件。通过 `stack_aware_personas_enabled: true` 配置。
 
 ### 24. 自学习开发者代码偏好元提示词 (Developer Preferences)
-在本地 `~/.dsh/moa/preferences.json` 持久化存储团队编码规范与架构偏好，将启用的规则动态注入裁判评审阶段，使综合方案贴合开发者个人习惯（严格类型、函数不可变性、防御性错误边界）。提供 `GET/POST/DELETE /dsh-moa/preferences` REST 端点，通过 `developer_preferences_enabled: true` 开启。
+在 `$DSH_HOME/moa/preferences.json`（默认 `~/.dsh/moa/preferences.json`，支持 `DSH_HOME` / `DSH_STORAGE_DIR`）持久化存储团队编码规范与架构偏好，将启用的规则动态注入裁判评审阶段，使综合方案贴合开发者个人习惯（严格类型、函数不可变性、防御性错误边界）。提供 `GET/POST/DELETE /dsh-moa/preferences` REST 端点，通过 `developer_preferences_enabled: true` 开启。
 
 ### 6. Live Canvas 一键预览（可选）
 若同一 profile 中安装了 `@goodandready/dsh-live-canvas`，`dsh-moa` 会将提升后的 HTML 文件推送到 Live Canvas 的 REST 契约（`POST /dsh-live-canvas/api/preview`，由同一 harness webServer 提供服务），并在回答中附上一键预览链接（`/dsh-live-canvas/sandbox/<id>`）。未安装该插件时此步骤静默跳过——日志无报错，也不会出现死链接。
+
+## ⚡ 内置预设与候选用例角色
+
+默认提供 14 个预设：`default`、`fast`、`auto`、`balanced`、`deep`、`deep-reasoning`、`code-review`、`security-audit`、`bug-hunter`、`refactor-cleanup`、`frontend-ui`、`deep-architect`、`math-logic`、`creative-brainstorm`。每个预设可在设置卡片中调整全部 `PresetSchema` 参数。
+
+### 候选角色 (`role_persona`)
+- **`minimalist`**：优先标准库、零外部依赖、最小实现面。
+- **`robustness`**：防御式编码、边界校验、优雅降级与幂等操作。
+- **`performance`**：降低算法复杂度、内存效率与零拷贝操作。
+- **`tester`**：测试驱动、高分支覆盖与明确的断言设计。
+- **`general`**：均衡的标准工程方法。
+
+## 🤝 第二轮同行评审（Consilium）与语法自动修复关卡
+
+- 启用 `peer_critique_enabled: true` 后，每个候选会收到同行方案并提交改进版本，再由裁判评估。
+- JS/MJS 与 JSON 语法预检会自动标记语法错误并转交裁判修复。
+- 启用 `allow_candidate_override: true` 会保留 `.moa/<runId>/candidate-N/` 沙箱，可随时通过 `/moa promote <runId> <candidateIndex>` 或 UI 按钮提升任意候选。
 
 ---
 
@@ -263,10 +304,27 @@ dsh-moa:
 | `presets[].local_preflight_check` | `boolean` | `true` | 在裁判评审前本地验证候选代码块的 AST、JSON 与括号平衡（零 Token 消耗） |
 | `presets[].early_exit_consensus_enabled` | `boolean` | `false` | 当候选方案达成高语义共识时跳过裁判评审并直接提升获胜方案 |
 | `presets[].early_exit_threshold` | `number` | `0.95` | 触发语义共识提前退出的 Token 相似度阈值（0.50 至 1.00） |
+| `presets[].curator_synthesis` | `boolean` | `false` | 策展人模式：按反模式评分标准提取各候选优点并交给组装模型 |
+| `presets[].stream_aggregator` | `boolean` | `true` | 实时流式输出裁判/聚合器 Token |
+| `presets[].quorum_enabled` | `boolean` | `false` | 达到 60% 候选响应后继续综合，避免被慢候选拖住 |
+| `presets[].grace_period_sec` | `number` | `10` | 达到法定人数后等待剩余候选的宽限秒数 |
+| `presets[].aggregator_fallbacks` | `array` | `[]` | 主聚合器瞬时失败时依次尝试的后备裁判模型 |
+| `presets[].blind_evaluation` | `boolean` | `false` | 对裁判隐藏候选模型名称以减少品牌偏见 |
+| `presets[].reference_timeout_sec` | `number` | `60` | 每个候选模型的执行超时（秒） |
+| `presets[].aggregator_timeout_sec` | `number` | `180` | 裁判综合超时（秒） |
 | `presets[].reference_temperature` / `.aggregator_temperature` | `number` | `0.6` / `0.4` | 顾问与裁判的采样温度 |
 | `presets[].max_tokens` | `number` | `4096` | 每次模型调用的最大输出 Token 数 |
 | `presets[].judge_criteria` | `string` | `""` | 传给裁判的可选附加评审准则 |
 | `prices` | `map` | `{}` | 自定义美元/百万 Token 费率（`"provider/model"`、`"provider/*"`、`"*"`），用于成本估算 |
+| `pr_review_bot_enabled` | `boolean` | `false` | Gitea PR 审查机器人顶层开关（可在设置卡片控制） |
+| `pr_review_gitea_url` | `string` | `""` | PR 审查机器人的 Gitea URL（顶层；`GET /dsh-moa/presets` 不返回） |
+| `pr_review_gitea_token` | `string` | `""` | Gitea API Token（顶层密钥；仅后端使用） |
+| `pr_review_webhook_secret` | `string` | `""` | 校验 `POST /dsh-moa/webhook/pr` 的 HMAC 密钥（顶层） |
+| `pr_review_strict_blocking` | `boolean` | `false` | 审查失败时严格阻断（顶层） |
+| `pr_review_allowed_repos` | `string` | `""` | 允许的 `owner/repo` 列表（逗号/换行分隔）；为空时 fail-closed（顶层） |
+| `presets[].enable_ecosystem_context` / `.sync_with_memory_brain` | `boolean` | `true` | 预设级生态/上下文集成（非顶层配置） |
+| `presets[].benchmark_suite_enabled` | `boolean` | `true` | 是否允许该预设调用 `POST /dsh-moa/benchmark`；`benchmark_max_cases` 默认 5，`benchmark_eval_timeout_sec` 默认 30 |
+| `presets[].multi_column_stream_enabled` / `.ast_heatmap_enabled` | `boolean` | `true` | 流式与 AST 热力图端点开关（关闭时返回 403） |
 
 > **隐私提示：** 在增量修改模式下，可读的项目文件（最多约 1.6 万字符；`.env*` 等点文件已被排除）会随提示词发送给所配置的候选模型与裁判模型。请勿在非点文件中包含密钥的项目里运行 `/moa`。
 
@@ -274,19 +332,25 @@ dsh-moa:
 
 ## 📊 REST API 端点
 
+> **认证与访问控制**：浏览器/本地 HTTP API 端点通过 DeepSeek Harness 连接服务 (`ctx.connection.requestRejection`) 与 loopback Host 校验实现 fail-closed 认证。带有非 loopback 地址的 forwarded/proxied 请求除非被连接服务明确验证，否则一律拒绝；cookie 名称匹配或存在本身绝不被视为认证 (#405)。写操作还需要 loopback 来源与 CSRF (`sec-fetch-site`) 校验。Gitea webhook `POST /dsh-moa/webhook/pr` 有意不依赖浏览器会话认证：它要求有效 HMAC 签名与显式非空 `pr_review_allowed_repos` 白名单，否则 fail-closed。
+
 | 端点 | 方法 | 说明 |
 |:---|:---|:---|
 | `/dsh-moa/status` | `GET` | 供设置卡片状态徽章使用的健康/启用与价格表新鲜度快照 |
 | `/dsh-moa/health` | `GET` | 专用健康检查端点，报告 `healthy`/`degraded` 状态与价格表更新错误 |
-| `/dsh-moa/presets` | `GET` | 返回已配置的 MoA 预设与默认预设 |
-| `/dsh-moa/presets` | `POST` | 经 schema 校验后替换预设/默认预设/enabled（非法载荷返回 400） |
+| `/dsh-moa/presets` | `GET` | 返回预设、默认预设与非敏感 `prReview` 标记（仅配置布尔值；绝不返回 Token/密钥） |
+| `/dsh-moa/presets` | `POST` | 经 schema 校验后替换预设/默认预设/enabled，并应用顶层 `pr_review_*` 键（非法载荷返回 400） |
 | `/dsh-moa/models` | `GET` | 列出可用于候选/裁判槽位的模型 |
 | `/dsh-moa/history?limit=20&offset=0` | `GET` | 返回近期运行记录（含候选、胜出者、Token 与成本） |
 | `/dsh-moa/leaderboard` | `GET` | 计算模型胜率排行榜与平均执行成本 |
 | `/dsh-moa/runs/<id>` | `GET` | 按 id 返回单条运行记录 |
 | `/dsh-moa/run` | `POST` | 通过 HTTP 运行完整 MoA 管线（`enabled: false` 时返回 400） |
 | `/dsh-moa/diff` | `GET` | 计算候选运行结果或综合输出的行级别差异（支持按 runId 解析工作区） |
-| `/dsh-moa/promote` | `POST` | 手动将候选工作区文件提升到项目根目录（带时间机器快照） |
+| `/dsh-moa/promote` | `POST` | 手动将候选工作区文件提升到项目根目录（`candidate` 索引或 `'workbench-glue'`，带时间机器快照） |
+| `/dsh-moa/benchmark` | `POST` | 运行基线+顾问+真实裁判基准（预设禁用时 403，遵守超时并限制用例数） |
+| `/dsh-moa/webhook/pr` | `POST` | Gitea PR 审查 webhook：HMAC 认证，要求非空 `pr_review_allowed_repos` 与有效仓库/PR 编号 |
+| `/dsh-moa/stream/:id` | `GET` | SSE 多候选并行生成流 (#295)；预设关闭 `multi_column_stream_enabled` 时 403 |
+| `/dsh-moa/ast-heatmap` | `POST` | AST 多候选共识评分与争议块解析 (#297)；预设关闭 `ast_heatmap_enabled` 时 403 |
 | `/dsh-moa/cache` | `GET` | 返回语义缓存统计信息、命中次数与节省 Token 指标 |
 | `/dsh-moa/cache` | `POST` | 清除语义缓存条目，支持 olderThanMs 过滤 |
 | `/api/dsh-moa/update` | `POST` | 从 npm 一键更新插件，带安全写入源校验 |
@@ -300,6 +364,16 @@ dsh-moa:
 ```bash
 npm test
 ```
+
+该命令运行客户端构建一致性检查、包卫生检查、ESLint 与 Node 测试套件（658+ 项测试）。
+
+---
+
+## 🛠️ 内部工具与开发
+
+- `npm test`：客户端构建一致性、包卫生、ESLint 与 Node 测试。
+- `npm run lint`：对服务端、客户端、测试与脚本运行 ESLint。
+- `./deploy.sh`：本地基础设施验证脚本（包大小、`package.json`/`cordis.patch.yml`/`client.js` 身份一致性、测试），不包含在发布的 npm 包中。
 
 ---
 
