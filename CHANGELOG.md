@@ -1,3 +1,13 @@
+## 0.2.99 (2026-12-17)
+
+### Additional pre-publish security hardening (#405)
+
+- **Preview path containment**: `createPromotedPreview` only accepts safe workspace-relative HTML paths and resolves them through `assertPathContained`, rejecting `..`/absolute/symlink escapes before reading disk. Valid promoted previews keep the same behavior.
+- **Swarm writes, scanner, semantic cache**: swarm candidate file writes use containment checks inside the isolated worktree; workspace scan paths and semantic-cache cleanup resolve through `assertPathContained`, rejecting symlink escapes.
+- **Updater argument validation**: `installExact` validates exact package spec/version, profile name, and HTTPS registry URL before spawning the DSH CLI; lockfile PIDs are bounded safe integers and malformed lock contents are ignored. Prevents option injection and unsafe PID handling.
+- **Docs**: README.md / README.ru.md / README.zh.md document the path containment and updater validation guarantees; version bumped to 0.2.99.
+- **Tests**: added `test/issue-405-hardening.test.mjs` covering preview traversal/symlink rejection, semantic-cache symlink escape, updater spec/PID validation, and workspace scan containment.
+
 ## 0.2.98 (2026-12-17)
 
 ### Security & correctness audit (#405)

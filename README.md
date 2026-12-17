@@ -361,7 +361,7 @@ dsh-moa:
 ## 📊 REST API & Endpoints
 
 > [!IMPORTANT]
-> **Authentication & Access Control**: Browser/local HTTP API endpoints enforce fail-closed authentication via the DeepSeek Harness Connection Service (`ctx.connection.requestRejection`) plus loopback Host checks. Forwarded/proxied requests (`X-Forwarded-For` with a non-loopback address) are rejected unless the connection service explicitly verifies them; a matching cookie name or cookie presence is never treated as authentication (#405). Mutation endpoints additionally require loopback origin and CSRF validation (`sec-fetch-site`). The Gitea webhook `POST /dsh-moa/webhook/pr` is intentionally excluded from browser-session auth: it requires a valid HMAC signature and an explicit non-empty `pr_review_allowed_repos` allowlist entry; otherwise it fails closed.
+> **Authentication & Access Control**: Browser/local HTTP API endpoints enforce fail-closed authentication via the DeepSeek Harness Connection Service (`ctx.connection.requestRejection`) plus loopback Host checks. Forwarded/proxied requests (`X-Forwarded-For` with a non-loopback address) are rejected unless the connection service explicitly verifies them; a matching cookie name or cookie presence is never treated as authentication (#405). Mutation endpoints additionally require loopback origin and CSRF validation (`sec-fetch-site`). The Gitea webhook `POST /dsh-moa/webhook/pr` is intentionally excluded from browser-session auth: it requires a valid HMAC signature and an explicit non-empty `pr_review_allowed_repos` allowlist entry; otherwise it fails closed. Promoted preview reads, swarm file writes, workspace scans, and semantic-cache cleanup validate path containment and reject symlink escapes; the one-click updater validates the exact package specification/version, profile name, and HTTPS registry before spawning the DSH CLI, and lockfile PIDs are bounded safe integers.
 
 | Endpoint | Method | Description |
 |:---|:---|:---|
@@ -405,7 +405,7 @@ npm test
 ## 🛠️ Internal Tooling & Development
 
 For local verification and package integrity validation:
-- `npm test`: runs the client bundle parity check, package hygiene check, ESLint, and the Node test suite (658+ tests)
+- `npm test`: runs the client bundle parity check, package hygiene check, ESLint, and the Node test suite (662+ tests)
 - `npm run lint`: runs ESLint over server, client, test, and script sources
 - `./deploy.sh`: local infrastructure validation script (verifies package size, identity parity in package.json/cordis.patch.yml/client.js, and tests). Excluded from the published npm package.
 

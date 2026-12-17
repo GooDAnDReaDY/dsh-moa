@@ -332,7 +332,7 @@ dsh-moa:
 
 ## 📊 REST API 端点
 
-> **认证与访问控制**：浏览器/本地 HTTP API 端点通过 DeepSeek Harness 连接服务 (`ctx.connection.requestRejection`) 与 loopback Host 校验实现 fail-closed 认证。带有非 loopback 地址的 forwarded/proxied 请求除非被连接服务明确验证，否则一律拒绝；cookie 名称匹配或存在本身绝不被视为认证 (#405)。写操作还需要 loopback 来源与 CSRF (`sec-fetch-site`) 校验。Gitea webhook `POST /dsh-moa/webhook/pr` 有意不依赖浏览器会话认证：它要求有效 HMAC 签名与显式非空 `pr_review_allowed_repos` 白名单，否则 fail-closed。
+> **认证与访问控制**：浏览器/本地 HTTP API 端点通过 DeepSeek Harness 连接服务 (`ctx.connection.requestRejection`) 与 loopback Host 校验实现 fail-closed 认证。带有非 loopback 地址的 forwarded/proxied 请求除非被连接服务明确验证，否则一律拒绝；cookie 名称匹配或存在本身绝不被视为认证 (#405)。写操作还需要 loopback 来源与 CSRF (`sec-fetch-site`) 校验。Gitea webhook `POST /dsh-moa/webhook/pr` 有意不依赖浏览器会话认证：它要求有效 HMAC 签名与显式非空 `pr_review_allowed_repos` 白名单，否则 fail-closed。提升后预览读取、swarm 文件写入、工作区扫描与语义缓存清理均校验路径 containment 并拒绝符号链接逃逸；一键更新器在启动 DSH CLI 前校验精确包名/版本、profile 名与 HTTPS registry，并将 lockfile PID 限制为安全整数。
 
 | 端点 | 方法 | 说明 |
 |:---|:---|:---|
@@ -365,7 +365,7 @@ dsh-moa:
 npm test
 ```
 
-该命令运行客户端构建一致性检查、包卫生检查、ESLint 与 Node 测试套件（658+ 项测试）。
+该命令运行客户端构建一致性检查、包卫生检查、ESLint 与 Node 测试套件（662+ 项测试）。
 
 ---
 
