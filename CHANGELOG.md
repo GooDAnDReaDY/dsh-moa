@@ -1,3 +1,8 @@
+## 0.3.0 (2026-12-19)
+
+- DSH 0.3 Desktop (#411): one-click updater accepts the admitted owner Peer from DSH 0.3 WebServer; legacy host/origin checks remain.
+- DSH 0.3 (#412): loopback /dsh-moa/health declares auth anonymous while keeping local guards.
+
 ## 0.2.99 (2026-12-17)
 
 ### Additional pre-publish security hardening (#405)
