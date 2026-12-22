@@ -1,3 +1,8 @@
+## 0.3.1 (2026-12-22)
+
+### Fixed
+- `/dsh-moa/webhook/pr` declares `auth: 'anonymous'` for DSH 0.3 route auth (#415).
+
 ## 0.3.0 (2026-12-19)
 
 - DSH 0.3 Desktop (#411): one-click updater accepts the admitted owner Peer from DSH 0.3 WebServer; legacy host/origin checks remain.
