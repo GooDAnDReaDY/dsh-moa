@@ -1,6 +1,6 @@
 {
   "name": "@goodandready/dsh-moa",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Mixture of Agents (MoA) plugin for DeepSeek Harness with /moa slash command",
   "type": "module",
   "main": "lib/index.js",
@@ -17,7 +17,9 @@
     "README.ru.md",
     "README.zh.md",
     "LICENSE",
-    "media/visual-verification.png"
+    "media/visual-verification.png",
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "scripts": {
     "test": "node scripts/build-client.mjs --check && node scripts/pack-check.mjs && eslint . && node --import ./test/_setup.mjs --test test/*.test.mjs",
@@ -25,7 +27,8 @@
     "lint": "eslint .",
     "build:client": "node scripts/build-client.mjs",
     "pack:check": "node scripts/pack-check.mjs",
-    "test:local": "npm run test:unit && npm run pack:check && node scripts/build-client.mjs --check && npm run lint"
+    "test:local": "npm run test:unit && npm run pack:check && node scripts/build-client.mjs --check && npm run lint",
+    "check:self": "node scripts/dsh-plugin-check.mjs --root ."
   },
   "keywords": [
     "dsh",
@@ -36,7 +39,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/GooDAnDReaDY/dsh-moa.git"
+    "url": "https://github.com/GooDAnDReaDY/dsh-moa.git"
   },
   "homepage": "https://github.com/GooDAnDReaDY/dsh-moa#readme",
   "bugs": {

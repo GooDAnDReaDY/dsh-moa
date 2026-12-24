@@ -12,3 +12,4 @@ progress.md
 # runtime state from other plugins / local runs (#403)
 dsh-key-rotation-state*
 *-state-journal.jsonl
+openwiki/
