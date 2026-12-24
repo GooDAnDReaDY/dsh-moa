@@ -1,3 +1,8 @@
+## 0.3.3 (2026-12-24)
+
+### Fixed
+- Hot-upgrade activation on DSH 0.3 (#418, inbound GitHub #3): removed the eager outer-ctx `webServer` registration fallback; web surfaces register only inside `ctx.inject(['webServer'], injectedCtx => ...)`. All route guards/effects use safe `getWebServer(ctx)` without direct `ctx.webServer` access. Static `inject` remains `['llm']` so headless profiles still activate without `webServer`; hot enable with an already-active `webServer` no longer throws `cannot get property "webServer" without inject`, and install/rollback/re-enable works in the same host session. Added strict-proxy regression tests. Also synchronized `package-lock.json` root version.
+
 ## 0.3.2 (2026-12-22)
 
 ### Fixed
