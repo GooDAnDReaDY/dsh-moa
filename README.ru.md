@@ -138,6 +138,13 @@ graph TD
 /moa promote <runId> 2
 ```
 
+Замкнутое исправление упавших тестов/CI:
+
+```text
+/moa --fix
+/moa --fix <лог ошибки или инструкция>
+```
+
 ### 2. Адаптивный гейт уточнения требований
 Когда запрос сформулирован слишком обобщенно (например, *"сделай калькулятор"*), советники определяют недостающие архитектурные требования и формулируют целевые вопросы (стиль интерфейса, сохранение состояния, стек технологий) до генерации кода.
 
@@ -214,6 +221,16 @@ graph TD
 
 ### 24. Метапромпт предпочтений разработчика (Developer Preferences)
 Хранит профиль архитектурных стандартов и стилевых предпочтений разработчика в `$DSH_HOME/moa/preferences.json` (по умолчанию `~/.dsh/moa/preferences.json`; учитываются `DSH_HOME` / `DSH_STORAGE_DIR`). Инжектирует активные принципы в контекст судьи, гарантируя соответствие выбранного решения вкусам команды (строгая типизация, иммутабельность, обработка ошибок). Доступен REST API (`GET/POST/DELETE /dsh-moa/preferences`) и опция пресета `developer_preferences_enabled: true`.
+
+### 25. Outcome-aware автопилот, замкнутый `/moa --fix`, hunk-мерж, изолированное исполнение и инструмент `moa_run`
+* **Outcome-aware автопилот** — каждый завершённый запуск записывает строку исхода в `$DSH_HISTORY_DIR/moa-outcomes.jsonl` (по умолчанию `~/.dsh/moa-outcomes.jsonl`): объективный вердикт Test Gate/self-healing, стоимость, задержку, число кандидатов и слотов. Для пресета `auto` измеренные исходы по Elo-категории выбирают пресет с лучшим pass rate с поправкой на стоимость и задержку. Нужно не менее `outcome_autopilot_min_samples` (по умолчанию 3) измеренных вердиктов для минимум двух доступных пресетов в категории промпта; иначе без изменений работает эвристика сложности. `GET /dsh-moa/outcomes` и карточка настроек объясняют выбор; отключается через `outcome_autopilot_enabled: false`.
+* **Замкнутое исправление `/moa --fix`** — принимает промпт и/или лог упавших тестов/CI (`/moa --fix [текст]`). Без лога сначала запускается доверенная тестовая команда как baseline (если тесты уже проходят — no-op). Каждая ограниченная попытка генерирует кандидатов в отложенном режиме (без автопромоушна), прогоняет Test Gate на рабочих областях кандидатов/синтеза, выбирает минимальный проходящий diff, применяет его за чекпоинтом, повторно проверяет рабочую область и откатывается через time-machine или базовый снапшот запуска перед следующей попыткой. Ограничения: `fix_max_attempts` (по умолчанию 2, максимум 4), опциональный `fix_budget_usd` и `fix_test_command` (иначе `test_command`, `self_healing_command`, затем `npm test`). Результат содержит структурированный отчёт о попытках, стоимости, чекпоинте и остаточной ошибке.
+* **Hunk-level промоушн и Workbench с трёхсторонним merge** — перед промоушном сохраняется базовый снимок в `.moa/<runId>/.base-snapshot/`. `GET /dsh-moa/runs/:id/workbench/hunks` возвращает ханки кандидата относительно базы; в Workbench UI можно выбрать отдельные ханки по файлам, а `POST /dsh-moa/runs/:id/workbench/promote-hunks` сливает только выбранные ханки с текущими правками рабочей области (непересекающиеся локальные изменения сохраняются). Конфликт возвращает HTTP 409 с деталями и ничего не записывает. Требуются сохранённые рабочие области кандидатов (`allow_candidate_override: true`).
+* **Опциональный изолированный execution backend** — `isolated_execution_backend: "none" | "auto" | "bwrap"` (по умолчанию `none`). `auto`/`bwrap` запускает shell-free команды из allowlist (Node, npm, pytest/Python, Go, Cargo, … и цепочки `&&`) и опциональное runtime-профилирование кандидатов внутри bubblewrap с `--unshare-all` (без сети), read-only `/usr`, свежими `/tmp`/`/proc`/`/dev`, и только каталог кандидата доступен на запись. Явный `bwrap` честно возвращает `skipped/unsupported`, если bubblewrap, user namespaces или команда недоступны; `auto` откатывается на существующий Node permission sandbox. Статический profiler и Test Gate по умолчанию не меняются.
+* **Инструмент `moa_run` в Cordis и headless API** — при наличии `@deepseek-ai/dsh-tools` плагин регистрирует `moa_run` с типизированными параметрами/выводом и `isConcurrencySafe` только для `apply: false`. `POST /dsh-moa/tool/run` и `GET /dsh-moa/tool/manifest` дают тот же контракт для CI. Вход: `prompt`, `preset`, `cwd`, `fix`, `failureOutput`, `maxFixAttempts`, `apply`. Тестовые команды берутся только из конфигурации пресета (`fix_test_command`/`test_command`/`package.json`), никогда из аргументов tool/API. Запросы ограничены rate-limit (1с). Структурированный JSON-вывод: `ok`, `mode`, `runId`, `preset`, `answer`, `winnerIndex`, `winnerModel`, `promotedFiles`, `applied`, `deferredPromotion`, `diff`, `testGate`, `fixReport`, `autoRoute`, `costUsd`, `tokens`, `durationMs`, `checkpoint`, `error`. Действуют fail-closed auth, границы рабочей области и бюджеты; `apply: false` сохраняет отложенные рабочие области кандидатов вместо записи.
+
+
+* **Усиление 0.3.6** — Test Gate отклоняет внешние symlink-и и symlink `node_modules`, а runtime fence канонизирует пути; hunk/patch не включают dotfiles и секрето-подобные файлы; изолированный backend использует канонические read-only mounts и лимиты `prlimit` (CPU/fsize/дескрипторы/процессы/AS, `isolated_memory_mb`, по умолчанию 2048) с эскалацией SIGKILL; `moa_run`/`/dsh-moa/tool/run` не принимают `testCommand` или хуки и ограничены rate-limit; карточка обновления в настройках загружает фактическую установленную версию при открытии и показывает «Up to date» только после успешной проверки реестра; Test Gate больше не доверяет `NVM_DIR` для расширения чтения, а runtime profiler удерживает литеральное имя candidate-файла внутри временного каталога.
 
 ### 6. Live Canvas 1-клик предпросмотр (опционально)
 Если в профиле установлен `@goodandready/dsh-live-canvas`, `dsh-moa` отправляет промоученный HTML-файл в REST-контракт Live Canvas (`POST /dsh-live-canvas/api/preview`, тот же webServer харнесса) и добавляет к ответу ссылку на предпросмотр (`/dsh-live-canvas/sandbox/<id>`). Без плагина шаг пропускается тихо — без ошибок в журнале и без битых ссылок.
@@ -349,6 +366,9 @@ dsh-moa:
 | `presets[].enable_ecosystem_context` / `.sync_with_memory_brain` | `boolean` | `true` | Экосистемные интеграции на уровне пресета (не верхнеуровневый конфиг) |
 | `presets[].benchmark_suite_enabled` | `boolean` | `true` | Разрешает `POST /dsh-moa/benchmark` для пресета; `benchmark_max_cases` по умолчанию 5, `benchmark_eval_timeout_sec` — 30 |
 | `presets[].multi_column_stream_enabled` / `.ast_heatmap_enabled` | `boolean` | `true` | Гейты эндпоинтов stream и AST heatmap (403 при отключении) |
+| `presets[].outcome_autopilot_enabled` / `.outcome_autopilot_min_samples` | `boolean` / `number` | `true` / `3` | Outcome-aware маршрутизация `auto` по измеренным вердиктам; отключение или минимальное число выборок на rival-пресет |
+| `presets[].isolated_execution_backend` / `.isolated_memory_mb` | `string` / `number` | `"none"` / `2048` | Опциональная изоляция Test Gate/runtime profiler: `none`, `auto` (fallback на Node permissions) или явный `bwrap` (skipped/unsupported при недоступности); лимит памяти MiB для `prlimit --as` (0 отключает) |
+| `presets[].fix_max_attempts` / `.fix_budget_usd` / `.fix_test_command` | `number` / `number` / `string` | `2` / `0` / `""` | Ограничение попыток `/moa --fix` (максимум 4), опциональный бюджет USD (0 = без лимита), опциональная доверенная тестовая команда |
 
 > **Примечание о приватности:** в режиме доработки читаемые файлы проекта (до ~16 тыс. символов; dotfile-файлы вида `.env*` исключены) включаются в промпты, отправляемые настроенным моделям-кандидатам и судье. Не запускайте `/moa` в проектах, где не-dotfile файлы содержат секреты.
 
@@ -384,6 +404,11 @@ dsh-moa:
 | `/dsh-moa/mixer/stitch` | `POST` | Сборка и сглаживание арбитром выбранных блоков (#296) |
 | `/dsh-moa/timeline/:id` | `GET` | Поэтапные снимки формирования консенсуса (#320) |
 | `/dsh-moa/timeline/fork` | `POST` | Ветвление (форк) сессии из промежуточной точки принятия решения (#320) |
+| `/dsh-moa/outcomes` | `GET` | Сводка outcome-ledger, последние измеренные вердикты и объяснимая рекомендация `auto` |
+| `/dsh-moa/runs/:id/workbench/hunks` | `GET` | Ханки кандидата относительно базового снапшота запуска (`candidate`, опционально `file`) |
+| `/dsh-moa/runs/:id/workbench/promote-hunks` | `POST` | Трёхсторонний merge и промоушн выбранных ханков; 409 с деталями конфликта и без записи |
+| `/dsh-moa/tool/run` | `POST` | Структурированный контракт `moa_run` для CI/headless (консенсус или замкнутый fix) |
+| `/dsh-moa/tool/manifest` | `GET` | Имя, описание и типизированная схема параметров `moa_run` |
 
 ---
 
@@ -395,7 +420,7 @@ dsh-moa:
 npm test
 ```
 
-Команда проверяет паритет клиентских бандлов, гигиену пакета, ESLint и набор Node-тестов (662+ тестов).
+Команда проверяет паритет клиентских бандлов, гигиену пакета, ESLint и набор Node-тестов (730+ тестов).
 
 ---
 

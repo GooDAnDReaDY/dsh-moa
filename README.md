@@ -138,6 +138,13 @@ Or promote a candidate solution directly (by candidate index or runId + candidat
 /moa promote <runId> 2
 ```
 
+Closed-loop repair for failing tests/CI:
+
+```text
+/moa --fix
+/moa --fix <failure log or repair instructions>
+```
+
 ### 2. Adaptive Questionnaire Gate
 When prompts are open-ended or lack architectural specifications (e.g. *"build a calculator app"*), advisor models detect ambiguities and formulate focused clarifying questions (e.g., UI style, persistence backend, framework choice) before generating code.
 
@@ -214,6 +221,16 @@ Scans project manifests (`package.json`, `Cargo.toml`, `pyproject.toml`, `requir
 
 ### 24. Self-Learning Developer Preferences Metaprompt
 Maintains a persistent profile of developer coding principles and architectural preferences in `$DSH_HOME/moa/preferences.json` (default `~/.dsh/moa/preferences.json`; `DSH_HOME` / `DSH_STORAGE_DIR` are respected). Injects active principles into the Judge prompt to bias consensus toward team standards (strict typing, functional immutability, error boundaries). Manageable via `GET/POST/DELETE /dsh-moa/preferences` REST endpoints and preset toggle `developer_preferences_enabled: true`.
+
+### 25. Outcome-Aware Autopilot, Closed-Loop Repair, Hunk Workbench, Isolated Execution & `moa_run` Tool
+* **Outcome-aware autopilot** — every completed run records an outcome row in `$DSH_HISTORY_DIR/moa-outcomes.jsonl` (default `~/.dsh/moa-outcomes.jsonl`): objective Test Gate / self-healing verdict, cost, latency, candidate and slot counts. When the `auto` preset is selected, measured per-Elo-category outcomes choose the preset with the best pass rate adjusted for cost and latency. It requires `outcome_autopilot_min_samples` (default 3) measured verdicts for at least two available presets in the prompt's category; otherwise the existing complexity heuristic is used unchanged. `GET /dsh-moa/outcomes` and the Settings card explain the current recommendation; disable with `outcome_autopilot_enabled: false`.
+* **`/moa --fix` closed-loop repair** — accepts a prompt and/or failing test/CI log (`/moa --fix [text]`). With no failure log, the trusted test command runs as a baseline (already passing → no-op). Each bounded attempt generates candidates in deferred mode (no automatic promotion), runs the Test Gate on candidate/synthesis workspaces, selects the smallest passing diff, promotes it behind a checkpoint, re-verifies the workspace, and rolls back through time-machine or the run base snapshot before retrying. Bounded by `fix_max_attempts` (default 2, max 4), optional `fix_budget_usd`, and `fix_test_command` (falls back to `test_command`, `self_healing_command`, then `npm test`). The result includes a structured report of attempts, cost, checkpoint and residual failure.
+* **Hunk-level promotion & three-way merge Workbench** — promotion captures base content in `.moa/<runId>/.base-snapshot/`. `GET /dsh-moa/runs/:id/workbench/hunks` returns candidate hunks relative to that base; the Workbench UI allows selecting individual hunks per file, and `POST /dsh-moa/runs/:id/workbench/promote-hunks` merges only selected hunks with current workspace edits (non-overlapping local changes preserved). Conflicts return HTTP 409 with details and write nothing. Requires retained candidate workspaces (`allow_candidate_override: true`).
+* **Opt-in isolated execution backend** — `isolated_execution_backend: "none" | "auto" | "bwrap"` (default `none`). `auto`/`bwrap` runs shell-free allowlisted test commands (Node, npm, pytest/Python, Go, Cargo, … plus `&&` chains) and opt-in runtime-profiler candidates inside bubblewrap with `--unshare-all` (no network), read-only `/usr`, fresh `/tmp`/`/proc`/`/dev`, and only the candidate directory writable. Explicit `bwrap` reports an honest skipped/unsupported result when bubblewrap, user namespaces or the command are unavailable; `auto` falls back to the existing Node permission sandbox. Default static profiler and Test Gate behavior stay unchanged.
+* **`moa_run` Cordis tool & headless API** — when `@deepseek-ai/dsh-tools` is mounted, the plugin registers `moa_run` with typed parameters/output and `isConcurrencySafe` only for `apply: false`. `POST /dsh-moa/tool/run` and `GET /dsh-moa/tool/manifest` expose the same contract for CI. Input: `prompt`, `preset`, `cwd`, `fix`, `failureOutput`, `maxFixAttempts`, `apply`. Test commands come only from preset configuration (`fix_test_command`/`test_command`/package.json test script), never from tool/API arguments. Requests are rate-limited (1s). Structured JSON output: `ok`, `mode`, `runId`, `preset`, `answer`, `winnerIndex`, `winnerModel`, `promotedFiles`, `applied`, `deferredPromotion`, `diff`, `testGate`, `fixReport`, `autoRoute`, `costUsd`, `tokens`, `durationMs`, `checkpoint`, `error`. Fail-closed auth, workspace boundary and budget checks apply; `apply: false` keeps deferred candidate workspaces instead of writing.
+
+
+* **0.3.6 hardening** — Test Gate rejects external symlinks/symlinked `node_modules` and canonicalizes paths in the runtime fence; hunk/patch output excludes dotfiles and secret-like paths; isolated backend uses canonical read-only mounts plus `prlimit` caps (CPU/fsize/nofds/procs/AS, `isolated_memory_mb`, default 2048) and SIGKILL escalation; `moa_run`/`/dsh-moa/tool/run` never accept `testCommand` or hooks and are rate-limited; the settings updater card loads the real installed version on mount and shows up to date only after a successful registry check; Test Gate no longer trusts `NVM_DIR` to widen reads and the runtime profiler contains its literal candidate filename inside its temp root.
 
 ### 6. Live Canvas 1-Click Preview (optional)
 If `@goodandready/dsh-live-canvas` is installed in the same profile, `dsh-moa` pushes the promoted HTML file to the Live Canvas REST contract (`POST /dsh-live-canvas/api/preview`, served by the same harness webServer) and appends a one-click preview link (`/dsh-live-canvas/sandbox/<id>`) to the answer. Without the plugin the step is skipped silently — no errors in the log, no dead links.
@@ -353,6 +370,9 @@ dsh-moa:
 | `presets[].enable_ecosystem_context` / `.sync_with_memory_brain` | `boolean` | `true` | Per-preset ecosystem/context integrations (not top-level config) |
 | `presets[].benchmark_suite_enabled` | `boolean` | `true` | Allow `POST /dsh-moa/benchmark` for this preset; `benchmark_max_cases` defaults to 5 and `benchmark_eval_timeout_sec` to 30 |
 | `presets[].multi_column_stream_enabled` / `.ast_heatmap_enabled` | `boolean` | `true` | Feature gates for the stream and AST heatmap endpoints (403 when disabled) |
+| `presets[].outcome_autopilot_enabled` / `.outcome_autopilot_min_samples` | `boolean` / `number` | `true` / `3` | Outcome-aware `auto` routing from measured verdicts; disable or require more samples per rival preset |
+| `presets[].isolated_execution_backend` / `.isolated_memory_mb` | `string` / `number` | `"none"` / `2048` | Opt-in Test Gate/runtime profiler isolation: `none`, `auto` (fallback to Node permissions), or explicit `bwrap` (skipped/unsupported when unavailable); memory cap in MiB for `prlimit --as` (0 disables) |
+| `presets[].fix_max_attempts` / `.fix_budget_usd` / `.fix_test_command` | `number` / `number` / `string` | `2` / `0` / `""` | Bounded `/moa --fix` attempts (max 4), optional USD budget (0 = unlimited), optional trusted test command override |
 
 > **Privacy note:** in refinement mode, readable project files (up to ~16k characters; dotfiles such as `.env*` are excluded) are included in the prompts sent to the configured candidate and judge providers. Avoid running `/moa` in projects whose non-dotfile files contain secrets.
 
@@ -388,6 +408,11 @@ dsh-moa:
 | `/dsh-moa/mixer/stitch` | `POST` | Assembles and generates judge directive for operator-selected blocks (#296) |
 | `/dsh-moa/timeline/:id` | `GET` | Historical stage-by-stage consensus snapshots (#320) |
 | `/dsh-moa/timeline/fork` | `POST` | Forks execution session from an intermediate decision point (#320) |
+| `/dsh-moa/outcomes` | `GET` | Outcome ledger summary, recent measured verdicts, and explainable `auto` recommendation |
+| `/dsh-moa/runs/:id/workbench/hunks` | `GET` | Candidate hunks relative to the run base snapshot (`candidate`, optional `file`) |
+| `/dsh-moa/runs/:id/workbench/promote-hunks` | `POST` | Three-way merge and promote selected hunks; 409 with conflict details and no writes on conflict |
+| `/dsh-moa/tool/run` | `POST` | Structured `moa_run` contract for CI/headless callers (consensus or closed-loop fix) |
+| `/dsh-moa/tool/manifest` | `GET` | `moa_run` name, description and typed parameter schema |
 
 ---
 
@@ -405,7 +430,7 @@ npm test
 ## 🛠️ Internal Tooling & Development
 
 For local verification and package integrity validation:
-- `npm test`: runs the client bundle parity check, package hygiene check, ESLint, and the Node test suite (662+ tests)
+- `npm test`: runs the client bundle parity check, package hygiene check, ESLint, and the Node test suite (730+ tests)
 - `npm run lint`: runs ESLint over server, client, test, and script sources
 - `./deploy.sh`: local infrastructure validation script (verifies package size, identity parity in package.json/cordis.patch.yml/client.js, and tests). Excluded from the published npm package.
 

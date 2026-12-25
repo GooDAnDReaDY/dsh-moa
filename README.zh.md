@@ -138,6 +138,13 @@ graph TD
 /moa promote <runId> 2
 ```
 
+针对失败测试/CI 的闭环修复：
+
+```text
+/moa --fix
+/moa --fix <失败日志或修复说明>
+```
+
 ### 2. 自适应澄清问卷
 当需求过于抽象（例如 *"制作一个计算器"*）时，系统会在生成代码前主动询问 UI 风格、数据持久化方式或框架偏好。
 
@@ -215,6 +222,16 @@ graph TD
 
 ### 24. 自学习开发者代码偏好元提示词 (Developer Preferences)
 在 `$DSH_HOME/moa/preferences.json`（默认 `~/.dsh/moa/preferences.json`，支持 `DSH_HOME` / `DSH_STORAGE_DIR`）持久化存储团队编码规范与架构偏好，将启用的规则动态注入裁判评审阶段，使综合方案贴合开发者个人习惯（严格类型、函数不可变性、防御性错误边界）。提供 `GET/POST/DELETE /dsh-moa/preferences` REST 端点，通过 `developer_preferences_enabled: true` 开启。
+
+### 25. 结果感知自动驾驶、`/moa --fix` 闭环修复、Hunk 工作台、可选隔离执行与 `moa_run` 工具
+* **结果感知自动驾驶** — 每个完成的运行会在 `$DSH_HISTORY_DIR/moa-outcomes.jsonl`（默认 `~/.dsh/moa-outcomes.jsonl`）记录一条结果：Test Gate/self-healing 的客观判定、成本、延迟、候选与槽位数量。选择 `auto` 预设时，按 Elo 类别统计的实测结果会在成本/延迟加权后选择通过率最优的预设；需要在提示词类别中至少两个可用预设各达到 `outcome_autopilot_min_samples`（默认 3）个实测判定，否则完全回退到原有复杂度启发式。`GET /dsh-moa/outcomes` 与设置卡片会解释当前推荐；可通过 `outcome_autopilot_enabled: false` 关闭。
+* **`/moa --fix` 闭环修复** — 接受提示词和/或失败测试/CI 日志（`/moa --fix [文本]`）。若未提供失败日志，会先运行可信测试命令作为基线（已通过则 no-op）。每次受限尝试在延迟模式下生成候选（不自动提升），对候选/综合工作区执行 Test Gate，选择最小通过 diff，在检查点保护下提升并重新验证工作区；若验证失败则通过 time-machine 或运行基线快照回滚后再重试。由 `fix_max_attempts`（默认 2，最大 4）、可选 `fix_budget_usd` 与 `fix_test_command`（回退顺序：`test_command`、`self_healing_command`、`npm test`）限制。结果包含尝试、成本、检查点与残留失败的结构化报告。
+* **Hunk 级提升与三方合并工作台** — 提升前会把基线内容保存到 `.moa/<runId>/.base-snapshot/`。`GET /dsh-moa/runs/:id/workbench/hunks` 返回相对基线的候选变更片段；Workbench UI 可按文件选择片段，`POST /dsh-moa/runs/:id/workbench/promote-hunks` 只合并所选片段与当前工作区修改（保留不重叠的本地编辑）。发生冲突时返回 HTTP 409 及详情且不写入任何文件。需要保留候选工作区（`allow_candidate_override: true`）。
+* **可选隔离执行后端** — `isolated_execution_backend: "none" | "auto" | "bwrap"`（默认 `none`）。`auto`/`bwrap` 会在 bubblewrap 中运行无 shell 的白名单测试命令（Node、npm、pytest/Python、Go、Cargo 等及 `&&` 链）与可选的运行时性能分析候选：`--unshare-all` 无网络、只读 `/usr`、全新 `/tmp`/`/proc`/`/dev`，仅候选目录可写。显式 `bwrap` 在 bubblewrap、用户命名空间或命令不可用时诚实返回 `skipped/unsupported`；`auto` 回退到既有 Node 权限沙箱。默认静态 profiler 与 Test Gate 行为保持不变。
+* **`moa_run` Cordis 工具与 headless API** — 挂载 `@deepseek-ai/dsh-tools` 时注册类型化参数的 `moa_run` 工具（仅 `apply: false` 可并发）；`POST /dsh-moa/tool/run` 与 `GET /dsh-moa/tool/manifest` 为 CI 提供同一契约。输入：`prompt`、`preset`、`cwd`、`fix`、`failureOutput`、`maxFixAttempts`、`apply`。测试命令仅来自预设配置（`fix_test_command`/`test_command`/`package.json` 测试脚本），绝不接受 tool/API 参数；请求限频 1 秒。结构化 JSON 输出：`ok`、`mode`、`runId`、`preset`、`answer`、`winnerIndex`、`winnerModel`、`promotedFiles`、`applied`、`deferredPromotion`、`diff`、`testGate`、`fixReport`、`autoRoute`、`costUsd`、`tokens`、`durationMs`、`checkpoint`、`error`。继续执行 fail-closed 鉴权、工作区边界与预算限制；`apply: false` 保留延迟候选工作区而不写入。
+
+
+* **0.3.6 安全加固** — Test Gate 拒绝外部符号链接与符号链接 `node_modules`，运行时 fence 规范化真实路径；hunk/patch 排除点文件与类密钥文件；隔离后端使用规范化只读挂载及 `prlimit` 限制（CPU/文件大小/描述符/进程/AS，`isolated_memory_mb` 默认 2048）并支持升级 SIGKILL；`moa_run`/`/dsh-moa/tool/run` 不接受 `testCommand` 或钩子且受 1 秒限频；设置页更新卡片在打开时加载实际安装版本，并仅在成功检查 registry 后显示 up to date；Test Gate 不再信任 `NVM_DIR` 扩展读取，runtime profiler 在临时根目录内校验字面量候选文件名。
 
 ### 6. Live Canvas 一键预览（可选）
 若同一 profile 中安装了 `@goodandready/dsh-live-canvas`，`dsh-moa` 会将提升后的 HTML 文件推送到 Live Canvas 的 REST 契约（`POST /dsh-live-canvas/api/preview`，由同一 harness webServer 提供服务），并在回答中附上一键预览链接（`/dsh-live-canvas/sandbox/<id>`）。未安装该插件时此步骤静默跳过——日志无报错，也不会出现死链接。
@@ -325,6 +342,9 @@ dsh-moa:
 | `presets[].enable_ecosystem_context` / `.sync_with_memory_brain` | `boolean` | `true` | 预设级生态/上下文集成（非顶层配置） |
 | `presets[].benchmark_suite_enabled` | `boolean` | `true` | 是否允许该预设调用 `POST /dsh-moa/benchmark`；`benchmark_max_cases` 默认 5，`benchmark_eval_timeout_sec` 默认 30 |
 | `presets[].multi_column_stream_enabled` / `.ast_heatmap_enabled` | `boolean` | `true` | 流式与 AST 热力图端点开关（关闭时返回 403） |
+| `presets[].outcome_autopilot_enabled` / `.outcome_autopilot_min_samples` | `boolean` / `number` | `true` / `3` | 基于实测判定的结果感知 `auto` 路由开关/每个竞争预设所需最小样本数 |
+| `presets[].isolated_execution_backend` / `.isolated_memory_mb` | `string` / `number` | `"none"` / `2048` | 可选 Test Gate/运行时 profiler 隔离：`none`、`auto`（回退 Node 权限）或显式 `bwrap`（不可用时 skipped/unsupported）；`prlimit --as` 内存上限（MiB，0 为禁用） |
+| `presets[].fix_max_attempts` / `.fix_budget_usd` / `.fix_test_command` | `number` / `number` / `string` | `2` / `0` / `""` | `/moa --fix` 最大尝试次数（4 上限）、可选 USD 预算（0 为无限）与可信测试命令覆盖 |
 
 > **隐私提示：** 在增量修改模式下，可读的项目文件（最多约 1.6 万字符；`.env*` 等点文件已被排除）会随提示词发送给所配置的候选模型与裁判模型。请勿在非点文件中包含密钥的项目里运行 `/moa`。
 
@@ -354,6 +374,11 @@ dsh-moa:
 | `/dsh-moa/cache` | `GET` | 返回语义缓存统计信息、命中次数与节省 Token 指标 |
 | `/dsh-moa/cache` | `POST` | 清除语义缓存条目，支持 olderThanMs 过滤 |
 | `/api/dsh-moa/update` | `POST` | 从 npm 一键更新插件，带安全写入源校验 |
+| `/dsh-moa/outcomes` | `GET` | 结果账本摘要、最近实测判定及可解释的 `auto` 推荐 |
+| `/dsh-moa/runs/:id/workbench/hunks` | `GET` | 相对运行基线快照的候选变更片段（`candidate`，可选 `file`） |
+| `/dsh-moa/runs/:id/workbench/promote-hunks` | `POST` | 对所选片段执行三方合并并提升；冲突返回 409 详情且不写入 |
+| `/dsh-moa/tool/run` | `POST` | 面向 CI/headless 的结构化 `moa_run` 契约（共识或闭环修复） |
+| `/dsh-moa/tool/manifest` | `GET` | `moa_run` 名称、描述与类型化参数 schema |
 
 ---
 
@@ -365,7 +390,7 @@ dsh-moa:
 npm test
 ```
 
-该命令运行客户端构建一致性检查、包卫生检查、ESLint 与 Node 测试套件（662+ 项测试）。
+该命令运行客户端构建一致性检查、包卫生检查、ESLint 与 Node 测试套件（730+ 项测试）。
 
 ---
 
